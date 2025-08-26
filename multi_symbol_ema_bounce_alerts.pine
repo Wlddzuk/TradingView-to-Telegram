@@ -1,10 +1,9 @@
 //@version=6
 // EMA Bounce • VWAP + MACD • Email-Based Multi-Symbol/TF Alerts + Host-Chart R:R Drawings
-// 🎯 USES EXACT STATE MACHINE LOGIC from ema_bounce_vwap_macd_strategy.pine (the $4,787 ETHUSD signal generator)
+// 🎯 USES EXACT STATE MACHINE LOGIC from ema_bounce_vwap_macd_strategy.pine
 // 📧 WORKS WITH TRADINGVIEW FREE: Email alerts → IMAP → Vercel → Telegram
-// Create ONE TradingView alert with: Condition → "Any alert() function call", Options → "Once per bar close", Notifications → "Send email"
 
-indicator("EMABounce + VWAP + MACD • Multi-Asset Alerts (EXACT Strategy Logic)", overlay=true, shorttitle="EMABnc v6 • Exact Logic")
+indicator("EMABounce + VWAP + MACD • Multi-Asset Alerts (EXACT Strategy Logic)", overlay=true, shorttitle="EMABnc v6")
 
 // ───────── Inputs (same as your single-symbol script) ─────────
 fastLen     = input.int(9,   "EMA 9 (Fast)",    minval=1)
@@ -28,19 +27,18 @@ hostEma9 = ta.ema(close, fastLen)
 hostVwap = ta.vwap(hlc3)
 plot(hostEma9, title="EMA 9 (host)", color=color.new(color.white, 70))
 plot(hostVwap, title="VWAP (host)", color=color.new(color.yellow, 70), style=plot.style_circles)
-// Optional: explicit alertcondition to avoid editor nudge  
+
+// Optional: explicit alertcondition to avoid editor nudge
 alertcondition(false, title="EMA Bounce BUY (email)", message="Use 'Any alert() function call' + Enable 'Send email'")
 
 // ───────── Universe (1 symbol × 4 timeframes) ─────────
-var string[] SYMS = array.from(
-    "BINANCE:ETHUSDT"
-)
-var string[] TFS  = array.from("15", "60", "240", "D")  // 15m, 1h, 4h, 1D
+SYMS = array.from("BINANCE:ETHUSDT")
+TFS  = array.from("15", "60", "240", "D")  // 15m, 1h, 4h, 1D
 
 // ───────── Signal block (runs inside each security context) ─────────
-// EXACT STATE MACHINE LOGIC from working strategy (ema_bounce_vwap_macd_strategy.pine)
+// EXACT STATE MACHINE LOGIC from working strategy
 // Returns: [hit(bool), entry(float), stop(float), target(float), barTime(int)]
-signalBlock(float tolP, int mWait, float rr) =>
+signalBlock(tolP, mWait, rr) =>
     ema9   = ta.ema(close, fastLen)
     ema20  = ta.ema(close, medLen)
     ema200 = ta.ema(close, slowLen)
@@ -66,12 +64,12 @@ signalBlock(float tolP, int mWait, float rr) =>
     else if waitBounce
         barsWaited += 1
 
-    // Abort waiting if stack breaks or timeout reached (exactly like working strategy)
+    // Abort waiting if stack breaks or timeout reached
     if not bullStack or (mWait > 0 and barsWaited > mWait)
         waitBounce := false
         barsWaited := na
 
-    // Signal generation (exactly like working strategy)
+    // Signal generation
     longSignal = waitBounce and bounce and priceAboveVWAP and macdBull
 
     if longSignal
@@ -80,9 +78,9 @@ signalBlock(float tolP, int mWait, float rr) =>
 
     hit = longSignal and barstate.isconfirmed
 
-    entry  = na
-    stop   = na
-    target = na
+    entry  = float(na)
+    stop   = float(na)
+    target = float(na)
     if hit
         entry := close
         stop  := low
@@ -91,7 +89,7 @@ signalBlock(float tolP, int mWait, float rr) =>
 
     [hit, entry, stop, target, time]
 
-// ───────── Host-chart drawing state (only used when host combo triggers) ─────────
+// ───────── Host-chart drawing state ─────────
 var line  slLine  = na
 var line  enLine  = na
 var line  tpLine  = na
@@ -101,86 +99,118 @@ var label tpLbl   = na
 var box   riskBox = na
 var box   rewBox  = na
 
-// For a small on-chart heads-up of the latest fired payload (any combo)
+// Store the last signal details for proper drawing
+var float lastEntry = na
+var float lastStop = na
+var float lastTarget = na
+var int lastSignalBar = na
+
+// For a small on-chart heads-up of the latest fired payload
 var label latestLbl = na
-// Standardize host ticker id (handles exotic ids)
+
+// Standardize host ticker id
 hostId = ticker.standard(syminfo.tickerid)
 
 // ───────── Iterate all combos; alert all; draw when host symbol & TF match ─────────
-for i = 0 to array.size(SYMS) - 1
-    sym = array.get(SYMS, i)
-    for j = 0 to array.size(TFS) - 1
-        tf = array.get(TFS, j)
+if barstate.isconfirmed
+    for i = 0 to array.size(SYMS) - 1
+        sym = array.get(SYMS, i)
+        for j = 0 to array.size(TFS) - 1
+            tf = array.get(TFS, j)
 
-        [hit, e, s, t, tstamp] = request.security(sym, tf, signalBlock(tolPct, maxWait, rrMultiple),
-            barmerge.gaps_off, barmerge.lookahead_off)
+            [hit, e, s, t, tstamp] = request.security(sym, tf, signalBlock(tolPct, maxWait, rrMultiple), 
+                 barmerge.gaps_off, barmerge.lookahead_off)
 
-        if hit and not na(e) and not na(s) and not na(t)
-            cleanSym = str.replace(sym, "BINANCE:", "")
-            
-            // Create structured email message for IMAP parsing
-            emailPayload = 
-                "action:ENTRY" +
-                "|symbol:" + cleanSym +
-                "|tf:" + tf +
-                "|bar_time:" + str.tostring(tstamp) +
-                "|entry:" + str.tostring(e) +
-                "|stop:" + str.tostring(s) +
-                "|target:" + str.tostring(t) +
-                "|rr:" + str.tostring(rrMultiple) +
-                "|signal_id:" + cleanSym + "_" + tf + "_" + str.tostring(tstamp) +
-                "|secret:walid-ema-bounce-2025"
+            if hit and not na(e) and not na(s) and not na(t)
+                cleanSym = str.replace(sym, "BINANCE:", "")
+                
+                // Create structured email message for IMAP parsing
+                emailPayload = "action:ENTRY" +
+                     "|symbol:" + cleanSym +
+                     "|tf:" + tf +
+                     "|bar_time:" + str.tostring(tstamp) +
+                     "|entry:" + str.tostring(e) +
+                     "|stop:" + str.tostring(s) +
+                     "|target:" + str.tostring(t) +
+                     "|rr:" + str.tostring(rrMultiple) +
+                     "|signal_id:" + cleanSym + "_" + tf + "_" + str.tostring(tstamp) +
+                     "|secret:walid-ema-bounce-2025"
 
-            // Send structured message via TradingView email alert
-            alert(emailPayload, alert.freq_once_per_bar_close)
+                // Send structured message via TradingView email alert
+                alert(emailPayload, alert.freq_once_per_bar_close)
 
-            // Update a small floating label with the latest signal info (host chart display only)
-            if barstate.islast
-                if not na(latestLbl)
-                    label.delete(latestLbl)
-                latestLbl := label.new(bar_index, high, 
-                    str.format("Last Signal → {0} {1}\nEntry: {2} | SL: {3} | TP({4}R): {5}", cleanSym, tf, e, s, rrMultiple, t),
-                    style=label.style_label_down, textcolor=color.white, color=color.new(color.blue, 0), size=size.small)
+                // Update a small floating label with the latest signal info
+                if barstate.islast
+                    if not na(latestLbl)
+                        label.delete(latestLbl)
+                    latestLbl := label.new(bar_index, high, 
+                         str.format("Last Signal → {0} {1}\nEntry: {2} | SL: {3} | TP({4}R): {5}", 
+                         cleanSym, tf, e, s, rrMultiple, t),
+                         style=label.style_label_down, textcolor=color.white, 
+                         color=color.new(color.blue, 0), size=size.small)
 
-            // If this hit is for the HOST chart symbol & timeframe, draw 3:1 R:R lines/labels/boxes
-            if (ticker.standard(sym) == hostId) and (tf == timeframe.period)
-                risk = e - s
-                if risk > 0
-                    // Clean previous set so chart stays tidy
-                    line.delete(slLine)
-                    line.delete(enLine)
-                    line.delete(tpLine)
-                    label.delete(slLbl)
-                    label.delete(enLbl)
-                    label.delete(tpLbl)
-                    box.delete(riskBox)
-                    box.delete(rewBox)
-
-                    x1 = bar_index
-                    x2 = bar_index + rrHorizonBars
-
-                    slLine := line.new(x1, s,   x2, s,   xloc=xloc.bar_index, extend=extend.none, color=color.new(color.red,   0), width=2)
-                    enLine := line.new(x1, e,   x2, e,   xloc=xloc.bar_index, extend=extend.none, color=color.new(color.white, 0), width=2)
-                    tpLine := line.new(x1, t,   x2, t,   xloc=xloc.bar_index, extend=extend.none, color=color.new(color.lime,  0), width=2)
-
-                    slLbl := label.new(x2, s,   text="SL",        style=label.style_label_left, textcolor=color.white, color=color.red)
-                    enLbl := label.new(x2, e,   text="Entry",     style=label.style_label_left, textcolor=color.black, color=color.white)
-                    tpLbl := label.new(x2, t,   text=str.tostring(rrMultiple, "#.##") + "R TP", style=label.style_label_left, textcolor=color.white, color=color.lime)
-
-                    if showBoxes
-                        riskBox := box.new(x1, e, x2, s, xloc=xloc.bar_index, bgcolor=color.new(color.red, 85),  border_color=color.new(color.red, 0))
-                        rewBox  := box.new(x1, t, x2, e, xloc=xloc.bar_index, bgcolor=color.new(color.lime, 85), border_color=color.new(color.lime, 0))
+                // If this hit is for the HOST chart symbol & timeframe, store the signal details
+                if (ticker.standard(sym) == hostId) and (tf == timeframe.period)
+                    lastEntry := e
+                    lastStop := s
+                    lastTarget := t
+                    lastSignalBar := bar_index
 
 // ───────── Optional: host-chart status table ─────────
 showStatus = input.bool(true, "Show status table (host chart only)")
+
+// Draw R:R visualization for the most recent signal on the host chart
+if not na(lastSignalBar) and not na(lastEntry) and not na(lastStop) and not na(lastTarget)
+    risk = lastEntry - lastStop
+    if risk > 0
+        // Clean previous drawings
+        line.delete(slLine)
+        line.delete(enLine)
+        line.delete(tpLine)
+        label.delete(slLbl)
+        label.delete(enLbl)
+        label.delete(tpLbl)
+        box.delete(riskBox)
+        box.delete(rewBox)
+        
+        // Draw from the signal bar
+        startBar = lastSignalBar
+        endBar = math.min(bar_index, lastSignalBar + rrHorizonBars)
+        
+        // Create horizontal lines at the price levels
+        slLine := line.new(startBar, lastStop, endBar, lastStop, xloc=xloc.bar_index,
+             color=color.red, width=2, style=line.style_solid)
+        enLine := line.new(startBar, lastEntry, endBar, lastEntry, xloc=xloc.bar_index,
+             color=color.white, width=2, style=line.style_dotted)
+        tpLine := line.new(startBar, lastTarget, endBar, lastTarget, xloc=xloc.bar_index,
+             color=color.lime, width=2, style=line.style_solid)
+        
+        // Place labels with prices
+        labelPos = math.min(bar_index + 2, lastSignalBar + rrHorizonBars)
+        slLbl := label.new(labelPos, lastStop, text="SL: " + str.tostring(lastStop, "#.##"),
+             style=label.style_label_left, textcolor=color.white, color=color.red, size=size.small)
+        enLbl := label.new(labelPos, lastEntry, text="Entry: " + str.tostring(lastEntry, "#.##"),
+             style=label.style_label_left, textcolor=color.black, color=color.white, size=size.small)
+        tpLbl := label.new(labelPos, lastTarget, text=str.tostring(rrMultiple, "#.#") + "R: " + str.tostring(lastTarget, "#.##"),
+             style=label.style_label_left, textcolor=color.white, color=color.lime, size=size.small)
+        
+        // Draw risk/reward boxes
+        if showBoxes
+            riskBox := box.new(startBar, lastEntry, endBar, lastStop, 
+                 bgcolor=color.new(color.red, 92), border_color=color.new(color.red, 70),
+                 border_width=1, xloc=xloc.bar_index)
+            rewBox := box.new(startBar, lastTarget, endBar, lastEntry,
+                 bgcolor=color.new(color.lime, 92), border_color=color.new(color.lime, 70),
+                 border_width=1, xloc=xloc.bar_index)
+
 if showStatus and barstate.islast
     var table status = na
     if not na(status)
         table.delete(status)
     status := table.new(position.top_right, 2, 3, bgcolor=color.new(color.blue, 90), border_width=1)
     table.cell(status, 0, 0, "🎯 MONITORING", text_color=color.white, bgcolor=color.blue)
-    table.cell(status, 1, 0, "STATUS",        text_color=color.white, bgcolor=color.blue)
+    table.cell(status, 1, 0, "STATUS", text_color=color.white, bgcolor=color.blue)
     table.cell(status, 0, 1, "ETHUSDT", text_color=color.yellow)
-    table.cell(status, 1, 1, "15m•1h•4h•1D",  text_color=color.white)
-    table.cell(status, 0, 2, "TOTAL",    text_color=color.orange)
+    table.cell(status, 1, 1, "15m•1h•4h•1D", text_color=color.white)
+    table.cell(status, 0, 2, "TOTAL", text_color=color.orange)
     table.cell(status, 1, 2, "4 combos", text_color=color.orange)
