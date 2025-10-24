@@ -33,33 +33,34 @@ class EmailProcessor:
             mail.login(self.gmail_email, self.gmail_password)
             debug_info.append(f"✅ Logged in as {self.gmail_email}")
             
-            # List available folders/labels
-            result, folders = mail.list()
-            if result == 'OK':
-                folder_names = [f.decode().split('"')[3] if '"' in f.decode() else f.decode().split()[-1] for f in folders]
-                debug_info.append(f"📁 Available folders: {folder_names}")
-            
-            # Try to select the TradingView folder first
-            result = mail.select(f'"{self.folder_name}"')
-            if result[0] != 'OK':
-                debug_info.append(f"❌ Cannot access folder '{self.folder_name}', trying without quotes")
-                # Try without quotes
-                result = mail.select(self.folder_name)
-                if result[0] != 'OK':
-                    debug_info.append(f"❌ Cannot access folder '{self.folder_name}', trying INBOX")
-                    # Fallback to INBOX
+            # Select mailbox (default to INBOX for TradingView alerts)
+            # TradingView emails typically arrive in INBOX unless you set up filters
+            folder_to_use = self.folder_name if self.folder_name else "INBOX"
+
+            try:
+                result = mail.select(folder_to_use)
+                if result[0] == 'OK':
+                    debug_info.append(f"✅ Selected folder: {folder_to_use}")
+                else:
+                    # Fallback to INBOX if custom folder fails
                     result = mail.select('INBOX')
-                    if result[0] != 'OK':
+                    if result[0] == 'OK':
+                        debug_info.append(f"⚠️ Custom folder '{folder_to_use}' not found, using INBOX")
+                    else:
                         return {
-                            "status": "error", 
-                            "message": f"Cannot access any folder. Tried: '{self.folder_name}', INBOX",
+                            "status": "error",
+                            "message": "Cannot access INBOX",
                             "debug": debug_info
                         }
-                    debug_info.append("📂 Using INBOX as fallback")
-                else:
-                    debug_info.append(f"✅ Selected folder '{self.folder_name}' (without quotes)")
-            else:
-                debug_info.append(f"✅ Selected folder '{self.folder_name}'")
+            except Exception as select_error:
+                debug_info.append(f"❌ Folder selection error: {str(select_error)}, falling back to INBOX")
+                result = mail.select('INBOX')
+                if result[0] != 'OK':
+                    return {
+                        "status": "error",
+                        "message": "Cannot access any mailbox",
+                        "debug": debug_info
+                    }
             
             # Search for unseen emails first
             result, data = mail.search(None, 'UNSEEN')

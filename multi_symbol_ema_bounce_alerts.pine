@@ -31,8 +31,8 @@ plot(hostVwap, title="VWAP (host)", color=color.new(color.yellow, 70), style=plo
 // Optional: explicit alertcondition to avoid editor nudge
 alertcondition(false, title="EMA Bounce BUY (email)", message="Use 'Any alert() function call' + Enable 'Send email'")
 
-// ───────── Universe (1 symbol × 4 timeframes) ─────────
-SYMS = array.from("BINANCE:ETHUSDT")
+// ───────── Universe (4 symbols × 4 timeframes = 16 combinations) ─────────
+SYMS = array.from("BINANCE:BTCUSDT", "BINANCE:ETHUSDT", "BINANCE:ETHBTC", "BINANCE:ADAUSDT")
 TFS  = array.from("15", "60", "240", "D")  // 15m, 1h, 4h, 1D
 
 // ───────── Signal block (runs inside each security context) ─────────
@@ -210,7 +210,7 @@ if showStatus and barstate.islast
     status := table.new(position.top_right, 2, 3, bgcolor=color.new(color.blue, 90), border_width=1)
     table.cell(status, 0, 0, "🎯 MONITORING", text_color=color.white, bgcolor=color.blue)
     table.cell(status, 1, 0, "STATUS", text_color=color.white, bgcolor=color.blue)
-    table.cell(status, 0, 1, "ETHUSDT", text_color=color.yellow)
+    table.cell(status, 0, 1, "BTC•ETH•ETHBTC•ADA", text_color=color.yellow)
     table.cell(status, 1, 1, "15m•1h•4h•1D", text_color=color.white)
     table.cell(status, 0, 2, "TOTAL", text_color=color.orange)
-    table.cell(status, 1, 2, "4 combos", text_color=color.orange)
+    table.cell(status, 1, 2, "16 combos", text_color=color.orange)
